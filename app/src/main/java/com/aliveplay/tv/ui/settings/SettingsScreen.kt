@@ -1,4 +1,11 @@
 package com.aliveplay.tv.ui.settings
+import com.aliveplay.tv.data.repo.MediaStoreScanner
+import com.aliveplay.tv.data.net.UpdateInfo
+import com.aliveplay.tv.data.net.UpdateChecker
+import androidx.compose.ui.focus.FocusRequester
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import android.content.Context
 import androidx.compose.foundation.layout.*
@@ -29,6 +36,14 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+
+sealed interface UpdateUi {
+    data object Idle : UpdateUi
+    data object Checking : UpdateUi
+    data object UpToDate : UpdateUi
+    data class Available(val info: UpdateInfo) : UpdateUi
+    data class Error(val msg: String) : UpdateUi
+}
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -65,17 +80,39 @@ class SettingsViewModel @Inject constructor(
 
     fun clearHistory() = repo.clearHistory()
     fun rescan() = repo.rescanAllAsync()
+    fun hasPermission() = repo.hasMediaPermission()
+    fun scanDevice() = repo.syncDeviceAsync()
+
+    val updateState = MutableStateFlow<UpdateUi>(UpdateUi.Idle)
+
+    fun checkUpdate() {
+        val name = settings.value.updateRepo
+        if (name.isBlank()) { updateState.value = UpdateUi.Error("Set your GitHub repository first (owner/repo)."); return }
+        viewModelScope.launch {
+            updateState.value = UpdateUi.Checking
+            UpdateChecker.check(name, BuildConfig.VERSION_NAME).fold(
+                onSuccess = { updateState.value = if (it == null) UpdateUi.UpToDate else UpdateUi.Available(it) },
+                onFailure = { updateState.value = UpdateUi.Error(it.message ?: "Update check failed") },
+            )
+        }
+    }
 }
 
 private fun <T> cycle(list: List<T>, cur: T): T = list[(list.indexOf(cur) + 1) % list.size]
 
 @Composable
-fun SettingsScreen(onCodecs: () -> Unit, onNetwork: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(onCodecs: () -> Unit, onNetwork: () -> Unit, onDeveloper: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     val s by vm.settings.collectAsState()
     val videoCount by vm.videoCount.collectAsState()
     val cacheBytes by vm.cacheBytes.collectAsState()
     val accent = LocalAccent.current
     var notice by remember { mutableStateOf<String?>(null) }
+    var showRepo by remember { mutableStateOf(false) }
+    val ui by vm.updateState.collectAsState()
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) { vm.scanDevice(); notice = "Scanning device videos in the background." }
+        else notice = "Video access was denied. Allow it in Android settings to find videos automatically."
+    }
 
     ScreenBackground {
         LazyColumn(
@@ -134,8 +171,22 @@ fun SettingsScreen(onCodecs: () -> Unit, onNetwork: () -> Unit, vm: SettingsView
 
             item { Header("Storage") }
             item { Row2("Library", "$videoCount videos indexed") { vm.rescan(); notice = "Rescanning your folders in the background." } }
+            item {
+                Row2("Scan device for videos", "Find all videos automatically") {
+                    if (vm.hasPermission()) { vm.scanDevice(); notice = "Scanning device videos in the background." }
+                    else permLauncher.launch(MediaStoreScanner.permission())
+                }
+            }
             item { Row2("Clear thumbnail cache", fmtSize(cacheBytes).ifBlank { "Empty" }) { vm.clearCache(); notice = "Cache cleared." } }
             item { Row2("Clear watch history", "Removes Continue Watching and Recently Played") { vm.clearHistory(); notice = "Watch history cleared." } }
+
+            item { Header("Updates") }
+            item { Row2("Check for updates", if (ui is UpdateUi.Checking) "Checking…" else "Installed: v${BuildConfig.VERSION_NAME}") { vm.checkUpdate() } }
+            item { Row2("GitHub repository", s.updateRepo.ifBlank { "Not set (owner/repo)" }) { showRepo = true } }
+            item { Row2("Check automatically on start", if (s.autoUpdateCheck) "On" else "Off") { vm.update { it.copy(autoUpdateCheck = !it.autoUpdateCheck) } } }
+
+            item { Header("Developer") }
+            item { Row2("About the developer", "Info and device details") { onDeveloper() } }
 
             item { Header("About") }
             item {
@@ -147,6 +198,32 @@ fun SettingsScreen(onCodecs: () -> Unit, onNetwork: () -> Unit, vm: SettingsView
         }
     }
     notice?.let { MessageDialog("Alive Play", it) { notice = null; vm.refreshStorage() } }
+
+    when (val u = ui) {
+        is UpdateUi.Available -> UpdateDialog(u.info) { vm.updateState.value = UpdateUi.Idle }
+        is UpdateUi.UpToDate -> MessageDialog("Up to date", "You already have the latest version (${BuildConfig.VERSION_NAME}).") { vm.updateState.value = UpdateUi.Idle }
+        is UpdateUi.Error -> MessageDialog("Update check", u.msg) { vm.updateState.value = UpdateUi.Idle }
+        else -> {}
+    }
+    if (showRepo) RepoDialog(s.updateRepo, onDismiss = { showRepo = false }, onSave = { r -> vm.update { it.copy(updateRepo = r) }; showRepo = false })
+}
+
+@Composable
+private fun RepoDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var value by remember { mutableStateOf(current) }
+    var err by remember { mutableStateOf<String?>(null) }
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+    GlassDialog(onDismiss) {
+        Text("GitHub repository", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Where new versions are published as GitHub Releases.", color = Color(0xFFA0A8BC), fontSize = 14.sp)
+        TextInput("owner/repo (example: myname/AlivePlay)", value, { value = it }, Modifier.width(520.dp), requester = fr)
+        err?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 14.sp) }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PillButton("Save", { if (value.isBlank() || UpdateChecker.isValidRepo(value)) onSave(value.trim()) else err = "Use the form owner/repo" })
+            PillButton("Cancel", onDismiss)
+        }
+    }
 }
 
 @Composable
@@ -156,8 +233,8 @@ private fun Header(text: String) {
 
 @Composable
 private fun Row2(title: String, value: String, onClick: () -> Unit) {
-    FocusSurface(onClick, Modifier.fillMaxWidth(), focusedScale = 1.02f) {
-        Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    FocusSurface(onClick, Modifier.fillMaxWidth(), focusedScale = 1.02f, shape = RoundedCornerShape(50)) {
+        Row(Modifier.padding(horizontal = 32.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = Color.White, fontSize = 18.sp, modifier = Modifier.weight(1f))
             Text(value, color = Color(0xFFA0A8BC), fontSize = 16.sp)
         }

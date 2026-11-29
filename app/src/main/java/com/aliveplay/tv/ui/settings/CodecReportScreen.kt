@@ -1,4 +1,5 @@
 package com.aliveplay.tv.ui.settings
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -63,8 +64,8 @@ fun CodecReportScreen() {
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(8.dp)) {
                     items(list) { r ->
-                        FocusSurface({}, Modifier.fillMaxWidth(), focusedScale = 1.02f) {
-                            Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+                        FocusSurface({}, Modifier.fillMaxWidth(), focusedScale = 1.02f, shape = RoundedCornerShape(50)) {
+                            Row(Modifier.padding(horizontal = 32.dp, vertical = 12.dp)) {
                                 Text(r.name, color = Color.White, fontSize = 18.sp, modifier = Modifier.weight(1f))
                                 Text(r.status, color = if (r.ok) Color(0xFF69F0AE) else Color(0xFFFF8A80), fontSize = 16.sp)
                             }

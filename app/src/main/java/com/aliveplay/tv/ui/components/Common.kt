@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -48,7 +49,12 @@ fun ScreenBackground(modifier: Modifier = Modifier, content: @Composable BoxScop
     Box(modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0B0F1A), Color(0xFF04060C))))) {
         Box(
             Modifier.fillMaxSize().background(
-                Brush.radialGradient(listOf(accent.copy(alpha = 0.20f), Color.Transparent), center = Offset(300f, 0f), radius = 1300f)
+                Brush.radialGradient(listOf(accent.copy(alpha = 0.22f), Color.Transparent), center = Offset(300f, 0f), radius = 1300f)
+            )
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.radialGradient(listOf(Color(0xFF7B5BFF).copy(alpha = 0.14f), Color.Transparent), center = Offset(1700f, 1000f), radius = 1100f)
             )
         )
         content()
@@ -63,19 +69,29 @@ fun FocusSurface(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     onFocus: (() -> Unit)? = null,
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape = RoundedCornerShape(28.dp),
     focusedScale: Float = 1.06f,
     content: @Composable BoxScope.(Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) focusedScale else 1f, tween(160), label = "focusScale")
+    val scale by animateFloatAsState(if (focused) focusedScale else 1f, spring(dampingRatio = 0.75f, stiffness = 500f), label = "focusScale")
     val accent = LocalAccent.current
     Box(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
+            .shadow(if (focused) 20.dp else 0.dp, shape, ambientColor = accent, spotColor = accent)
             .clip(shape)
-            .background(if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF))
-            .border(if (focused) 3.dp else 1.dp, if (focused) accent else Color(0x22FFFFFF), shape)
+            .background(
+                Brush.verticalGradient(
+                    if (focused) listOf(Color(0x4DFFFFFF), Color(0x1AFFFFFF)) else listOf(Color(0x26FFFFFF), Color(0x0AFFFFFF))
+                )
+            )
+            .border(
+                if (focused) 3.dp else 1.dp,
+                if (focused) Brush.linearGradient(listOf(accent, accent.copy(alpha = 0.55f)))
+                else Brush.verticalGradient(listOf(Color(0x5CFFFFFF), Color(0x12FFFFFF))),
+                shape,
+            )
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocus?.invoke()
@@ -211,7 +227,10 @@ fun TextInput(
 fun GlassDialog(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xF2151B2B)).padding(28.dp),
+            Modifier.clip(RoundedCornerShape(24.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xF21B2338), Color(0xF20E1322))))
+                .border(1.dp, Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x14FFFFFF))), RoundedCornerShape(24.dp))
+                .padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )

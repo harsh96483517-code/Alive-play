@@ -98,11 +98,13 @@ fun LibraryScreen(onPlay: (Long) -> Unit, vm: LibraryViewModel = hiltViewModel()
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(title, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                Text("${videos.size}", color = Color(0xFFA0A8BC), fontSize = 18.sp)
-                Spacer(Modifier.weight(1f))
-                SearchField(query, { vm.query.value = it }, Modifier.width(260.dp))
+                Text("${videos.size} videos", color = Color(0xFFA0A8BC), fontSize = 18.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SearchField(query, { vm.query.value = it }, Modifier.weight(1f))
                 PillButton("Sort: ${sort.label}", { vm.cycleSort() })
-                PillButton(if (asc) "Ascending" else "Descending", { vm.ascending.value = !asc })
+                PillButton(if (asc) "Asc" else "Desc", { vm.ascending.value = !asc })
                 PillButton(if (grid) "Grid" else "List", { vm.grid.value = !grid })
             }
             Spacer(Modifier.height(20.dp))
@@ -134,8 +136,8 @@ fun LibraryScreen(onPlay: (Long) -> Unit, vm: LibraryViewModel = hiltViewModel()
 
 @Composable
 private fun VideoListRow(v: VideoEntity, onClick: () -> Unit, onLong: () -> Unit) {
-    FocusSurface(onClick, Modifier.fillMaxWidth(), onLong, focusedScale = 1.02f) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    FocusSurface(onClick, Modifier.fillMaxWidth(), onLong, focusedScale = 1.02f, shape = RoundedCornerShape(50)) {
+        Row(Modifier.padding(start = 14.dp, end = 28.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Thumb(v.uri, Modifier.width(160.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(10.dp)))
             Column(Modifier.weight(1f)) {
                 Text(v.displayTitle(), color = Color.White, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

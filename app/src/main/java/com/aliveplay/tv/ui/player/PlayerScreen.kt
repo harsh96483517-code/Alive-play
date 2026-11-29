@@ -295,14 +295,18 @@ private fun PlayerContent(
     }
     LaunchedEffect(item.videoId) { hasNext = item.videoId >= 0 && vm.nextAfter(item.videoId) != null }
 
-    LaunchedEffect(player) {
-        var lastSaved = 0L
+    // Only touch UI state while controls are visible (keeps playback smooth on weak TV boxes).
+    LaunchedEffect(player, controlsVisible) {
+        var lastSaved = player.currentPosition
         while (true) {
-            positionMs = player.currentPosition
-            durationMs = player.duration.coerceAtLeast(0L)
-            bufferedMs = player.bufferedPosition
-            if (player.isPlaying && item.videoId >= 0 && abs(positionMs - lastSaved) >= 5000) {
-                lastSaved = positionMs
+            if (controlsVisible) {
+                positionMs = player.currentPosition
+                durationMs = player.duration.coerceAtLeast(0L)
+                bufferedMs = player.bufferedPosition
+            }
+            val pos = player.currentPosition
+            if (player.isPlaying && item.videoId >= 0 && abs(pos - lastSaved) >= 5000) {
+                lastSaved = pos
                 persist()
             }
             delay(if (controlsVisible) 250L else 1000L)
@@ -532,6 +536,7 @@ private fun PlayerContent(
                 onSubsOff = { disableSubtitles() },
                 onLoadSub = { launchSubtitlePicker() },
                 onSettings = { t -> vm.updateSettings(t) },
+                onClose = { panel = null },
             )
         }
 
@@ -657,8 +662,8 @@ private fun SeekBar(position: Long, duration: Long, buffered: Long, onSeek: (Int
 @Composable
 private fun PanelItem(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, dim: Boolean = false) {
     val accent = LocalAccent.current
-    FocusSurface(onClick, modifier.fillMaxWidth(), focusedScale = 1.03f, shape = RoundedCornerShape(12.dp)) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    FocusSurface(onClick, modifier.fillMaxWidth(), focusedScale = 1.03f, shape = RoundedCornerShape(50)) {
+        Row(Modifier.padding(horizontal = 26.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(text, color = if (selected) accent else if (dim) Color(0xFF8890A4) else Color.White, fontSize = 17.sp, modifier = Modifier.weight(1f))
             if (selected) Text("•", color = accent, fontSize = 20.sp)
         }
@@ -691,6 +696,7 @@ private fun SidePanel(
     onSubsOff: () -> Unit,
     onLoadSub: () -> Unit,
     onSettings: ((AppSettings) -> AppSettings) -> Unit,
+    onClose: () -> Unit,
 ) {
     val first = Modifier.focusRequester(firstFocus)
     val title = when (panel) {
@@ -716,8 +722,10 @@ private fun SidePanel(
                 }
                 Panel.AUDIO -> {
                     val list = trackItems(tracks, C.TRACK_TYPE_AUDIO)
-                    if (list.isEmpty()) item { PanelItem("No audio tracks", false, {}, first, dim = true) }
-                    else itemsIndexed(list) { i, t -> PanelItem(t.label, t.selected, { onSelect(t) }, if (i == 0) first else Modifier, dim = !t.supported) }
+                    if (list.isEmpty()) {
+                        item { PanelItem("Close", false, onClose, first) }
+                        item { Text("No audio tracks in this file", color = Color(0xFF8890A4), fontSize = 16.sp, modifier = Modifier.padding(8.dp)) }
+                    } else itemsIndexed(list) { i, t -> PanelItem(t.label, t.selected, { onSelect(t) }, if (i == 0) first else Modifier, dim = !t.supported) }
                 }
                 Panel.SUBS -> {
                     val list = trackItems(tracks, C.TRACK_TYPE_TEXT)
@@ -748,9 +756,8 @@ private fun SidePanel(
                     }
                 }
                 Panel.INFO -> {
-                    itemsIndexed(info) { i, line ->
-                        PanelItem(line, false, {}, if (i == 0) first else Modifier)
-                    }
+                    item { PanelItem("Close", false, onClose, first) }
+                    items(info) { line -> Text(line, color = Color.White, fontSize = 17.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) }
                 }
             }
         }

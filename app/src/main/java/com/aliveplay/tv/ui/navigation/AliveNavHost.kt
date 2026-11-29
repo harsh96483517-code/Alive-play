@@ -11,6 +11,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.aliveplay.tv.ui.developer.DeveloperScreen
 import com.aliveplay.tv.ui.folders.FoldersScreen
 import com.aliveplay.tv.ui.home.HomeScreen
 import com.aliveplay.tv.ui.library.LibraryScreen
@@ -28,6 +29,7 @@ object Routes {
     const val BROWSE = "browse/{connId}"
     const val SETTINGS = "settings"
     const val CODECS = "codecs"
+    const val DEVELOPER = "developer"
     const val PLAYER = "player?videoId={videoId}&url={url}&title={title}&connId={connId}"
 
     fun library(mode: String, folderId: Long = -1L) = "library?mode=$mode&folderId=$folderId"
@@ -71,9 +73,14 @@ fun AliveNavHost() {
             arguments = listOf(navArgument("connId") { type = NavType.LongType }),
         ) { NetworkBrowseScreen(onBack = back, onPlayUrl = { url, title, id -> nav.navigate(Routes.playUrl(url, title, id)) }) }
         composable(Routes.SETTINGS) {
-            SettingsScreen(onCodecs = { nav.navigate(Routes.CODECS) }, onNetwork = { nav.navigate(Routes.NETWORK) })
+            SettingsScreen(
+                onCodecs = { nav.navigate(Routes.CODECS) },
+                onNetwork = { nav.navigate(Routes.NETWORK) },
+                onDeveloper = { nav.navigate(Routes.DEVELOPER) },
+            )
         }
         composable(Routes.CODECS) { CodecReportScreen() }
+        composable(Routes.DEVELOPER) { DeveloperScreen(onCodecs = { nav.navigate(Routes.CODECS) }) }
         composable(
             Routes.PLAYER,
             arguments = listOf(

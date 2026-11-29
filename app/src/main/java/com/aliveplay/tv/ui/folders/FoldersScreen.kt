@@ -1,4 +1,6 @@
 package com.aliveplay.tv.ui.folders
+import com.aliveplay.tv.data.repo.MediaStoreScanner
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import android.content.ActivityNotFoundException
 import android.net.Uri
@@ -39,6 +41,8 @@ class FoldersViewModel @Inject constructor(private val repo: LibraryRepository) 
     val message = MutableStateFlow<String?>(null)
 
     fun add(uri: Uri) { viewModelScope.launch { message.value = repo.addFolder(uri) } }
+    fun hasPermission() = repo.hasMediaPermission()
+    fun scanDevice() = repo.syncDeviceAsync()
     fun rescan(f: FolderEntity) = repo.rescanAsync(f)
     fun setHidden(f: FolderEntity, h: Boolean) = repo.setHidden(f, h)
     fun remove(f: FolderEntity) = repo.removeFolder(f)
@@ -61,15 +65,22 @@ fun FoldersScreen(onBrowse: (Long) -> Unit, vm: FoldersViewModel = hiltViewModel
         }
     }
 
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) vm.scanDevice() else localError = "Video access was denied. Allow it in Android settings to find videos automatically."
+    }
+
     ScreenBackground {
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Folders", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
-                PillButton("Add folder", { launchPicker() })
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PillButton("Scan device", { if (vm.hasPermission()) vm.scanDevice() else permLauncher.launch(MediaStoreScanner.permission()) })
+                    PillButton("Add folder", { launchPicker() })
+                }
             }
             Text(
-                "Pick any folder on internal storage, a USB drive, an external HDD or an SD card. Alive Play only reads what you select.",
+                "Videos on this device (internal storage, USB, SD card) are found automatically once you allow video access. You can also add one folder by hand for subtitle detection.",
                 color = Color(0xFFA0A8BC), fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp),
             )
             status?.let { Text(it, color = Color(0xFFFFD54F), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
@@ -81,10 +92,10 @@ fun FoldersScreen(onBrowse: (Long) -> Unit, vm: FoldersViewModel = hiltViewModel
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(8.dp)) {
                     items(folders, key = { it.id }) { f ->
-                        FocusSurface({ selected = f }, Modifier.fillMaxWidth(), onLongClick = { selected = f }, focusedScale = 1.02f) {
-                            Column(Modifier.padding(18.dp)) {
+                        FocusSurface({ selected = f }, Modifier.fillMaxWidth(), onLongClick = { selected = f }, focusedScale = 1.02f, shape = RoundedCornerShape(50)) {
+                            Column(Modifier.padding(horizontal = 32.dp, vertical = 16.dp)) {
                                 Text(f.displayName + if (f.hidden) "  (hidden)" else "", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                                Text(Uri.decode(f.treeUri), color = Color(0xFFA0A8BC), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(Uri.decode(f.treeUri.removePrefix(MediaStoreScanner.PREFIX)), color = Color(0xFFA0A8BC), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -101,7 +112,7 @@ fun FoldersScreen(onBrowse: (Long) -> Unit, vm: FoldersViewModel = hiltViewModel
             PillButton("Browse videos", { selected = null; onBrowse(f.id) }, focusRequester = fr)
             PillButton("Rescan", { vm.rescan(f); selected = null })
             PillButton(if (f.hidden) "Show in library" else "Hide from library", { vm.setHidden(f, !f.hidden); selected = null })
-            PillButton("Remove folder", { vm.remove(f); selected = null })
+            if (!MediaStoreScanner.isDeviceFolder(f)) PillButton("Remove folder", { vm.remove(f); selected = null })
             PillButton("Cancel", { selected = null })
         }
     }

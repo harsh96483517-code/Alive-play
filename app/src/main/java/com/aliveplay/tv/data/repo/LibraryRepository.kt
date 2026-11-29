@@ -22,6 +22,7 @@ class LibraryRepository @Inject constructor(
     val folderDao: FolderDao,
     val networkDao: NetworkConnectionDao,
     private val scanner: FolderScanner,
+    private val mediaScanner: MediaStoreScanner,
     private val creds: CredentialStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -32,11 +33,38 @@ class LibraryRepository @Inject constructor(
     val folders = folderDao.observeAll()
     val connections = networkDao.observeAll()
 
+    fun hasMediaPermission() = mediaScanner.hasPermission()
+
+    /** Rescans picked (SAF) folders and, when allowed, every video on the device. */
     fun rescanAllAsync() {
-        scope.launch { scanMutex.withLock { scanFolders(folderDao.getAll()) } }
+        scope.launch {
+            scanMutex.withLock {
+                scanFolders(folderDao.getAll().filter { !MediaStoreScanner.isDeviceFolder(it) })
+                syncDevice()
+            }
+        }
+    }
+
+    fun syncDeviceAsync() {
+        scope.launch { scanMutex.withLock { syncDevice() } }
+    }
+
+    private suspend fun syncDevice() {
+        if (!mediaScanner.hasPermission()) return
+        status.value = "Scanning device videos…"
+        try {
+            mediaScanner.sync()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            status.value = "Device scan failed"
+            return
+        }
+        if (status.value == "Scanning device videos…") status.value = null
     }
 
     fun rescanAsync(folder: FolderEntity) {
+        if (MediaStoreScanner.isDeviceFolder(folder)) { syncDeviceAsync(); return }
         scope.launch { scanMutex.withLock { scanFolders(listOf(folder)) } }
     }
 
@@ -74,6 +102,7 @@ class LibraryRepository @Inject constructor(
     fun setHidden(f: FolderEntity, hidden: Boolean) { scope.launch { folderDao.setHidden(f.id, hidden) } }
 
     fun removeFolder(f: FolderEntity) {
+        if (MediaStoreScanner.isDeviceFolder(f)) { setHidden(f, true); return }
         scope.launch {
             videoDao.deleteForFolder(f.id)
             folderDao.delete(f)

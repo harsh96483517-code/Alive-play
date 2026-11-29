@@ -23,6 +23,8 @@ data class AppSettings(
     val skipSilence: Boolean = false,
     val networkTimeoutSec: Int = 15,
     val accentColor: Long = 0xFF5B8CFFL,
+    val updateRepo: String = "",
+    val autoUpdateCheck: Boolean = false,
 )
 
 object Presets {

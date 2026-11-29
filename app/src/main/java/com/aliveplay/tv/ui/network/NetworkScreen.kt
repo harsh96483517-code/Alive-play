@@ -1,4 +1,5 @@
 package com.aliveplay.tv.ui.network
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -76,9 +77,9 @@ fun NetworkScreen(
                             onClick = { if (c.protocol == "WEBDAV") onBrowse(c.id) else onPlayUrl(c.url, c.name, c.id) },
                             modifier = Modifier.fillMaxWidth(),
                             onLongClick = { toDelete = c },
-                            focusedScale = 1.02f,
+                            focusedScale = 1.02f, shape = RoundedCornerShape(50),
                         ) {
-                            Column(Modifier.padding(18.dp)) {
+                            Column(Modifier.padding(horizontal = 32.dp, vertical = 16.dp)) {
                                 Text("${c.name}  •  ${if (c.protocol == "WEBDAV") "WebDAV" else "Direct URL"}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                                 Text(c.url, color = Color(0xFFA0A8BC), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -246,9 +247,9 @@ fun NetworkBrowseScreen(
                         FocusSurface(
                             onClick = { if (e.isDir) vm.open(e.url) else onPlayUrl(e.url, e.name, vm.connId) },
                             modifier = Modifier.fillMaxWidth(),
-                            focusedScale = 1.02f,
+                            focusedScale = 1.02f, shape = RoundedCornerShape(50),
                         ) {
-                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.padding(horizontal = 32.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (e.isDir) "Folder" else "Video", color = Color(0xFFA0A8BC), fontSize = 13.sp, modifier = Modifier.width(64.dp))
                                 Text(e.name, color = Color.White, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 if (!e.isDir) Text(fmtSize(e.size), color = Color(0xFFA0A8BC), fontSize = 14.sp)

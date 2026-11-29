@@ -33,6 +33,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val skipSilence = booleanPreferencesKey("skip_silence")
         val timeout = intPreferencesKey("net_timeout")
         val accent = longPreferencesKey("accent")
+        val updateRepo = stringPreferencesKey("update_repo")
+        val autoUpdate = booleanPreferencesKey("auto_update")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { read(it) }
@@ -49,6 +51,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             p[K.audioLang] = n.preferredAudioLang; p[K.subLang] = n.preferredSubtitleLang
             p[K.skipSilence] = n.skipSilence; p[K.timeout] = n.networkTimeoutSec
             p[K.accent] = n.accentColor
+            p[K.updateRepo] = n.updateRepo; p[K.autoUpdate] = n.autoUpdateCheck
         }
     }
 
@@ -71,6 +74,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             skipSilence = p[K.skipSilence] ?: d.skipSilence,
             networkTimeoutSec = p[K.timeout] ?: d.networkTimeoutSec,
             accentColor = p[K.accent] ?: d.accentColor,
+            updateRepo = p[K.updateRepo] ?: d.updateRepo,
+            autoUpdateCheck = p[K.autoUpdate] ?: d.autoUpdateCheck,
         )
     }
 }
