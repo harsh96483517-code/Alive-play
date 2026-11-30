@@ -124,6 +124,7 @@ private fun SideNav(onNavigate: (String) -> Unit) {
         "All Videos" to Routes.library("ALL"),
         "Movies" to Routes.library("MOVIES"),
         "TV Shows" to Routes.library("TV"),
+        "Music" to Routes.library("MUSIC"),
         "Favorites" to Routes.library("FAVORITES"),
         "Folders" to Routes.FOLDERS,
         "Network" to Routes.NETWORK,

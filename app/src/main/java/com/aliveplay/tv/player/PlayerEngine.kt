@@ -1,4 +1,7 @@
 package com.aliveplay.tv.player
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.common.audio.AudioProcessor
 
 import android.app.ActivityManager
 import android.content.Context
@@ -42,6 +45,10 @@ class PlayerEngine(context: Context, headers: Map<String, String>, settings: App
     val player: ExoPlayer
     private var item: PlayItem? = null
     private val extraSubs = ArrayList<SubFile>()
+    private val levelProcessor = AudioLevelProcessor()
+
+    /** Current loudness 0..1 of the audio being played (drives the music wave). */
+    fun audioLevel(): Float = levelProcessor.level
 
     init {
         val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -56,7 +63,14 @@ class PlayerEngine(context: Context, headers: Map<String, String>, settings: App
             val infos = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
             if (settings.preferHardwareDecoding) infos else infos.sortedBy { !it.softwareOnly }
         }
-        val renderers = DefaultRenderersFactory(appCtx)
+        val renderers = object : DefaultRenderersFactory(appCtx) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf<AudioProcessor>(levelProcessor))
+                    .build()
+        }
             .setEnableDecoderFallback(settings.decoderFallback)
             .setMediaCodecSelector(selector)
 

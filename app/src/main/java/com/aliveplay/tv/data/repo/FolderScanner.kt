@@ -28,6 +28,7 @@ class FolderScanner @Inject constructor(
 ) {
     companion object {
         val VIDEO_EXT = setOf("mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "mts", "m2ts", "flv", "wmv", "mpg", "mpeg", "3gp", "vob", "ogv")
+        val AUDIO_EXT = setOf("mp3", "flac", "m4a", "aac", "wav", "ogg", "opus")
         val SUB_EXT = setOf("srt", "ass", "ssa", "vtt", "ttml", "dfxp")
     }
 
@@ -84,7 +85,7 @@ class FolderScanner @Inject constructor(
                     continue
                 }
                 val ext = d.name.substringAfterLast('.', "").lowercase()
-                if (ext !in VIDEO_EXT && d.mime?.startsWith("video/") != true) continue
+                if (ext !in VIDEO_EXT && ext !in AUDIO_EXT && d.mime?.startsWith("video/") != true && d.mime?.startsWith("audio/") != true) continue
                 val subLines = subs.filter { SubtitleMatcher.matches(d.name, it.name) }
                     .joinToString("\n") { it.name + "\t" + DocumentsContract.buildDocumentUriUsingTree(tree, it.id) }
                 found.add(

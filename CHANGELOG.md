@@ -2,6 +2,8 @@
 
 ## 1.1.0
 Added
+- Icon-based player controls, Volume and Brightness panels, music wave for audio-only files, Music section
+- WebM called out and covered by a unit test
 - Automatic discovery of all device videos (MediaStore) with runtime permission
 - GitHub Releases update checker, Developer screen with redacted debug log and library statistics
 - Recently Added and Favorites rows on Home

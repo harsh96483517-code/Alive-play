@@ -78,3 +78,8 @@ fun VideoEntity.meta(): String = listOfNotNull(
     durationMs.takeIf { it > 0 }?.let { fmtDuration(it) },
     fmtSize(sizeBytes).ifBlank { null },
 ).joinToString(" • ")
+
+private val audioExt = setOf("mp3", "flac", "m4a", "aac", "wav", "ogg", "opus")
+
+/** True for music files (by extension). WebM stays a video type; audio-only WebM plays with the wave automatically. */
+fun VideoEntity.isAudio(): Boolean = title.substringAfterLast('.', "").lowercase() in audioExt

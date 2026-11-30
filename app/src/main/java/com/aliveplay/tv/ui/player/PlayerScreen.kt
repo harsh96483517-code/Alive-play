@@ -1,4 +1,8 @@
 package com.aliveplay.tv.ui.player
+import android.view.WindowManager
+import android.content.pm.PackageManager
+import android.content.ContextWrapper
+import android.app.Activity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aliveplay.tv.util.AppLog
 import com.aliveplay.tv.domain.error.RecoveryPolicy
@@ -80,7 +84,13 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
 
-private enum class Panel { SPEED, ASPECT, AUDIO, SUBS, INFO }
+private enum class Panel { SPEED, ASPECT, AUDIO, SUBS, VOLUME, BRIGHTNESS, INFO }
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 private data class TrackItem(val group: Tracks.Group, val index: Int, val label: String, val selected: Boolean, val supported: Boolean)
 
@@ -219,6 +229,32 @@ private fun PlayerContent(
     val handler = remember { Handler(Looper.getMainLooper()) }
     val subViewRef = remember { arrayOfNulls<SubtitleView>(1) }
     val audio = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val isTv = remember { ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
+    val activity = remember { ctx.findActivity() }
+    var brightness by remember { mutableFloatStateOf(1f) }
+    var levelsTick by remember { mutableIntStateOf(0) }
+
+    // Phones/tablets: real window brightness. TVs ignore it, so there the picture is dimmed with an overlay.
+    LaunchedEffect(brightness) {
+        if (!isTv) activity?.window?.let { w ->
+            val lp = w.attributes
+            lp.screenBrightness = if (brightness >= 0.999f) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else brightness
+            w.attributes = lp
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!isTv) activity?.window?.let { w ->
+                val lp = w.attributes
+                lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                w.attributes = lp
+            }
+        }
+    }
+    val volumePercent = remember(levelsTick, volStamp) {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        if (audio.isStreamMute(AudioManager.STREAM_MUSIC)) 0 else audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max
+    }
 
     fun persist() {
         if (item.videoId < 0) return
@@ -381,6 +417,17 @@ private fun PlayerContent(
         volume = if (audio.isStreamMute(AudioManager.STREAM_MUSIC)) 0f else audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
         volStamp++
     }
+    fun changeVolume(dir: Int) {
+        val flag = if (dir == 0) AudioManager.ADJUST_TOGGLE_MUTE else if (dir > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, flag, 0)
+        levelsTick++
+        poke()
+    }
+    fun changeBrightness(dir: Int) {
+        brightness = if (dir == 0) 1f else (brightness + dir * 0.1f).coerceIn(0.1f, 1f)
+        levelsTick++
+        poke()
+    }
     fun selectTrack(t: TrackItem) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(t.group.type, false)
@@ -502,6 +549,16 @@ private fun PlayerContent(
             modifier = Modifier.fillMaxSize(),
         )
 
+        // Audio-only files (music, audio-only WebM): flowing wave driven by the real sound level.
+        val audioOnly = tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO } && tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }
+        if (audioOnly && errorInfo == null) {
+            AudioWave({ engine.audioLevel() }, isPlaying, item.title, Modifier.fillMaxSize())
+        }
+        // TV brightness: software dimming of the picture (controls stay bright).
+        if (isTv && brightness < 0.999f) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = ((1f - brightness) * 0.85f).coerceIn(0f, 0.85f))))
+        }
+
         if ((playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE) && errorInfo == null) {
             LoadingSpinner(Modifier.align(Alignment.Center))
         }
@@ -569,6 +626,10 @@ private fun PlayerContent(
                 onLoadSub = { launchSubtitlePicker() },
                 onSettings = { t -> vm.updateSettings(t) },
                 onClose = { panel = null },
+                volumePercent = volumePercent,
+                brightnessPercent = (brightness * 100).toInt(),
+                onVolume = { changeVolume(it) },
+                onBrightness = { changeBrightness(it) },
             )
         }
 
@@ -649,20 +710,26 @@ private fun ControlsOverlay(
                 Text(fmtDuration(durationMs), color = Color.White, fontSize = 16.sp)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                if (hasPrev) PillButton("Prev", onPrev)
-                PillButton("-${skipSec}s", { onSeek(-1) })
-                PillButton(if (isPlaying) "Pause" else "Play", onTogglePlay, focusRequester = playFocus, fontSize = 20)
-                PillButton("+${skipSec}s", { onSeek(1) })
-                if (hasNext) PillButton("Next", onNext)
-                PillButton("Repeat: $repeatLabel", onRepeat)
+                if (hasPrev) IconPill(AppIcon.PREV, onPrev, description = "Previous video")
+                IconPill(AppIcon.REWIND, { onSeek(-1) }, description = "Rewind $skipSec seconds", label = "$skipSec")
+                IconPill(
+                    if (isPlaying) AppIcon.PAUSE else AppIcon.PLAY, onTogglePlay,
+                    description = if (isPlaying) "Pause" else "Play", focusRequester = playFocus, size = 38.dp,
+                )
+                IconPill(AppIcon.FORWARD, { onSeek(1) }, description = "Forward $skipSec seconds", label = "$skipSec")
+                if (hasNext) IconPill(AppIcon.NEXT, onNext, description = "Next video")
+                val repeatIcon = when (repeatLabel) { "One" -> AppIcon.REPEAT_ONE; "Shuffle" -> AppIcon.SHUFFLE; else -> AppIcon.REPEAT }
+                IconPill(repeatIcon, onRepeat, description = "Repeat mode: $repeatLabel", selected = repeatLabel != "Off", dim = repeatLabel == "Off")
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
-                PillButton("Speed ${speed}x", { onPanel(Panel.SPEED) })
-                PillButton("Aspect: ${aspect.label}", { onPanel(Panel.ASPECT) })
-                PillButton("Audio", { onPanel(Panel.AUDIO) })
-                PillButton("Subtitles", { onPanel(Panel.SUBS) })
-                PillButton("Info", { onPanel(Panel.INFO) })
-                PillButton("Rotate", onRotate)
+                IconPill(AppIcon.SPEED, { onPanel(Panel.SPEED) }, description = "Playback speed", label = "${speed}x")
+                IconPill(AppIcon.ASPECT, { onPanel(Panel.ASPECT) }, description = "Aspect ratio: ${aspect.label}")
+                IconPill(AppIcon.AUDIO_TRACK, { onPanel(Panel.AUDIO) }, description = "Audio track")
+                IconPill(AppIcon.SUBTITLES, { onPanel(Panel.SUBS) }, description = "Subtitles")
+                IconPill(AppIcon.VOLUME, { onPanel(Panel.VOLUME) }, description = "Volume")
+                IconPill(AppIcon.BRIGHTNESS, { onPanel(Panel.BRIGHTNESS) }, description = "Brightness")
+                IconPill(AppIcon.INFO, { onPanel(Panel.INFO) }, description = "Video information")
+                IconPill(AppIcon.ROTATE, onRotate, description = "Rotate")
             }
         }
     }
@@ -708,13 +775,13 @@ private fun PanelItem(text: String, selected: Boolean, onClick: () -> Unit, modi
 }
 
 @Composable
-private fun StepperRow(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
+private fun StepperRow(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit, focus: FocusRequester? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f)) {
             Text(label, color = Color(0xFFA0A8BC), fontSize = 13.sp)
             Text(value, color = Color.White, fontSize = 17.sp)
         }
-        PillButton("-", onMinus)
+        PillButton("-", onMinus, focusRequester = focus)
         PillButton("+", onPlus)
     }
 }
@@ -734,6 +801,10 @@ private fun SidePanel(
     onLoadSub: () -> Unit,
     onSettings: ((AppSettings) -> AppSettings) -> Unit,
     onClose: () -> Unit,
+    volumePercent: Int,
+    brightnessPercent: Int,
+    onVolume: (Int) -> Unit,
+    onBrightness: (Int) -> Unit,
 ) {
     val first = Modifier.focusRequester(firstFocus)
     val title = when (panel) {
@@ -742,6 +813,8 @@ private fun SidePanel(
         Panel.AUDIO -> "Audio track"
         Panel.SUBS -> "Subtitles"
         Panel.INFO -> "Video information"
+        Panel.VOLUME -> "Volume"
+        Panel.BRIGHTNESS -> "Brightness"
     }
     Column(
         Modifier.fillMaxHeight().width(460.dp)
@@ -796,6 +869,15 @@ private fun SidePanel(
                         PanelItem("Position: $cur", false, { onSettings { st -> st.copy(subtitlePosition = Presets.subtitlePositions.map { it.second }.let { l -> l[(l.indexOf(st.subtitlePosition) + 1) % l.size] }) } })
                     }
                     item { PanelItem("Outline: ${if (settings.subtitleOutline) "On" else "Off"}", false, { onSettings { st -> st.copy(subtitleOutline = !st.subtitleOutline) } }) }
+                }
+                Panel.VOLUME -> {
+                    item { StepperRow("Volume", "$volumePercent%", { onVolume(-1) }, { onVolume(1) }, focus = firstFocus) }
+                    item { PanelItem(if (volumePercent == 0) "Unmute" else "Mute", false, { onVolume(0) }) }
+                }
+                Panel.BRIGHTNESS -> {
+                    item { StepperRow("Brightness", "$brightnessPercent%", { onBrightness(-1) }, { onBrightness(1) }, focus = firstFocus) }
+                    item { PanelItem("Reset to 100%", false, { onBrightness(0) }) }
+                    item { Text("On TVs this dims the picture with an overlay. Use the TV's own picture settings to change the backlight.", color = Color(0xFF8890A4), fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
                 }
                 Panel.INFO -> {
                     item { PanelItem("Close", false, onClose, first) }

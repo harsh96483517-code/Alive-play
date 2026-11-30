@@ -59,8 +59,10 @@ class LibraryViewModel @Inject constructor(handle: SavedStateHandle, repo: Libra
     val videos: StateFlow<List<VideoEntity>?> = combine(source, query, sortField, ascending) { list, q, field, asc ->
         var l = list.filter {
             when (mode) {
-                "MOVIES" -> !it.isTvShow()
+                "MOVIES" -> !it.isTvShow() && !it.isAudio()
                 "TV" -> it.isTvShow()
+                "MUSIC" -> it.isAudio()
+                "ALL" -> !it.isAudio()
                 "FAVORITES" -> it.isFavorite
                 else -> true
             }
@@ -92,6 +94,7 @@ fun LibraryScreen(onPlay: (Long) -> Unit, vm: LibraryViewModel = hiltViewModel()
         "MOVIES" -> "Movies"
         "TV" -> "TV Shows"
         "FAVORITES" -> "Favorites"
+        "MUSIC" -> "Music"
         "FOLDER" -> folderName.ifBlank { "Folder" }
         else -> "All Videos"
     }

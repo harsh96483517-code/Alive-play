@@ -12,6 +12,12 @@ Android TV / Google TV video player. Kotlin, Jetpack Compose, AndroidX Media3 Ex
 - Network: direct HTTP/HTTPS links and WebDAV with login (password encrypted with Android Keystore), connection test
 - Settings: player, decoder, subtitles, audio, network, theme, storage, updates (GitHub Releases), developer, about
 
+## Player controls
+Controls are icons (with screen-reader descriptions). Volume and Brightness have their own panels. On phones/tablets brightness changes the real screen brightness; TVs ignore app brightness, so there the picture is dimmed with an overlay (use the TV's own settings for the backlight). Music and audio-only files show a wave that follows the real loudness. Music is found in folders you add with "Add folder"; the automatic device scan covers videos only.
+
+## WebM
+WebM (VP8, VP9, AV1 video; Opus, Vorbis audio; WebVTT subtitles) is read by the built-in Matroska extractor and is scanned from device storage, picked folders and WebDAV. Playback still depends on this device having a decoder for the codec inside: check Settings > Developer > Codec diagnostics (AV1 in particular is missing on many boxes).
+
 ## Not supported
 FTP, SMB, SFTP, DLNA; AVI/WMV/OGV (no FFmpeg bundled); negative subtitle delay; audio delay; playlists; folder tree; multi-select. See `docs/AUDIT.md`.
 

@@ -1,4 +1,5 @@
 package com.aliveplay.tv.ui.home
+import com.aliveplay.tv.domain.model.isAudio
 import kotlinx.coroutines.Dispatchers
 
 import androidx.lifecycle.ViewModel
@@ -24,10 +25,10 @@ class HomeViewModel @Inject constructor(
     val continueWatching: StateFlow<List<VideoEntity>> = repo.videoDao.observeContinueWatching().state(emptyList())
     val recent: StateFlow<List<VideoEntity>> = repo.videoDao.observeRecent().state(emptyList())
     private val visible = repo.videoDao.observeVisible()
-    val all: StateFlow<List<VideoEntity>> = visible.map { it.take(15) }.state(emptyList())
-    val total: StateFlow<Int> = visible.map { it.size }.state(0)
+    val all: StateFlow<List<VideoEntity>> = visible.map { l -> l.filter { !it.isAudio() }.take(15) }.state(emptyList())
+    val total: StateFlow<Int> = visible.map { l -> l.count { !it.isAudio() } }.state(0)
     val recentlyAdded: StateFlow<List<VideoEntity>> =
-        visible.map { l -> l.sortedByDescending { it.modifiedAt }.take(15) }.flowOn(Dispatchers.Default).state(emptyList())
+        visible.map { l -> l.filter { !it.isAudio() }.sortedByDescending { it.modifiedAt }.take(15) }.flowOn(Dispatchers.Default).state(emptyList())
     val favorites: StateFlow<List<VideoEntity>> =
         visible.map { l -> l.filter { it.isFavorite }.take(15) }.flowOn(Dispatchers.Default).state(emptyList())
     val hasFolders: StateFlow<Boolean> = repo.folders.map { it.isNotEmpty() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
