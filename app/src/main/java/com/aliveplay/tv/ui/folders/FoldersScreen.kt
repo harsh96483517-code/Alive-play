@@ -1,4 +1,5 @@
 package com.aliveplay.tv.ui.folders
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aliveplay.tv.data.repo.MediaStoreScanner
 import androidx.compose.foundation.shape.RoundedCornerShape
 
@@ -50,9 +51,9 @@ class FoldersViewModel @Inject constructor(private val repo: LibraryRepository) 
 
 @Composable
 fun FoldersScreen(onBrowse: (Long) -> Unit, vm: FoldersViewModel = hiltViewModel()) {
-    val folders by vm.folders.collectAsState()
-    val status by vm.status.collectAsState()
-    val message by vm.message.collectAsState()
+    val folders by vm.folders.collectAsStateWithLifecycle()
+    val status by vm.status.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<FolderEntity?>(null) }
     var localError by remember { mutableStateOf<String?>(null) }
 

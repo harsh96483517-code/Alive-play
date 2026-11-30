@@ -1,4 +1,10 @@
 package com.aliveplay.tv.ui.player
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aliveplay.tv.util.AppLog
+import com.aliveplay.tv.domain.error.RecoveryPolicy
+import com.aliveplay.tv.domain.error.ErrorMapper
+import com.aliveplay.tv.domain.error.ErrorInfo
+import androidx.media3.datasource.HttpDataSource
 
 import android.content.Context
 import android.media.AudioManager
@@ -120,33 +126,11 @@ private fun trackItems(tracks: Tracks, type: Int): List<TrackItem> =
         }
     }
 
-private fun describeError(e: PlaybackException): String = when (e.errorCode) {
-    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
-        "This device has no decoder that can play this video or audio format. See Settings > Decoder > Codec report."
-    PlaybackException.ERROR_CODE_DECODING_FAILED ->
-        "The decoder failed while playing this file. Try Settings > Decoder and switch the decoder preference."
-    PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ->
-        "The audio output failed. Check your TV or receiver audio settings."
-    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
-        "This file format is not supported by the built-in player (for example AVI or WMV need an FFmpeg extension)."
-    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ->
-        "This file looks corrupted or incomplete."
-    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND, PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
-        "The file is missing, or its storage (USB drive or SD card) was disconnected."
-    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
-        "Network connection lost or too slow. Check your connection and retry."
-    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
-        "The server refused the request. Check the address, username and password."
-    else -> "Playback failed (${e.errorCodeName})."
-}
-
 @Composable
 fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
     var item by remember { mutableStateOf<PlayItem?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    val settings by vm.settings.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -160,7 +144,13 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
         cur != null -> key(cur.uri) {
             PlayerContent(
                 item = cur, settings = settings, vm = vm, onExit = onExit,
-                onNext = { scope.launch { vm.nextAfter(cur.videoId)?.let { item = vm.itemFor(it) } ?: onExit() } },
+                onNext = {
+                    scope.launch {
+                        val n = vm.nextFor(cur.videoId, settings.repeatMode)
+                        if (n != null) item = vm.itemFor(n) else onExit()
+                    }
+                },
+                onPrev = { scope.launch { vm.previousOf(cur.videoId)?.let { item = vm.itemFor(it) } } },
             )
         }
         loadError != null -> {
@@ -184,6 +174,7 @@ private fun PlayerContent(
     vm: PlayerViewModel,
     onExit: () -> Unit,
     onNext: () -> Unit,
+    onPrev: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -193,7 +184,10 @@ private fun PlayerContent(
     var isPlaying by remember { mutableStateOf(false) }
     var playbackState by remember { mutableIntStateOf(Player.STATE_IDLE) }
     var tracks by remember { mutableStateOf(Tracks.EMPTY) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var errorInfo by remember { mutableStateOf<ErrorInfo?>(null) }
+    val recovery = remember { RecoveryPolicy() }
+    var lastGoodPos by remember { mutableLongStateOf(item.startMs) }
+    var recoveryAnchor by remember { mutableLongStateOf(0L) }
     var notice by remember { mutableStateOf<String?>(null) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -208,6 +202,7 @@ private fun PlayerContent(
     var volume by remember { mutableStateOf<Float?>(null) }
     var volStamp by remember { mutableIntStateOf(0) }
     var hasNext by remember { mutableStateOf(false) }
+    var hasPrev by remember { mutableStateOf(false) }
     var videoDecoder by remember { mutableStateOf<String?>(null) }
     var audioDecoder by remember { mutableStateOf<String?>(null) }
     var subtitleMessage by remember { mutableStateOf<String?>(null) }
@@ -240,7 +235,11 @@ private fun PlayerContent(
                 if (state == Player.STATE_ENDED && !finished) {
                     finished = true
                     vm.savePosition(item.videoId, 0L)
-                    if (settingsState.autoPlayNext && hasNextState) onNextState() else onExitState()
+                    val goNext = when (settingsState.repeatMode) {
+                        RepeatPlayMode.ALL, RepeatPlayMode.SHUFFLE -> true
+                        else -> settingsState.autoPlayNext && hasNextState
+                    }
+                    if (goNext) onNextState() else onExitState()
                 }
             }
             override fun onTracksChanged(t: Tracks) {
@@ -255,7 +254,24 @@ private fun PlayerContent(
                     else -> null
                 }
             }
-            override fun onPlayerError(error: PlaybackException) { errorMsg = describeError(error) }
+            override fun onPlayerError(error: PlaybackException) {
+                val http = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                val info = ErrorMapper.map(error.errorCode, http)
+                AppLog.e("Player", "${info.category} ${error.errorCodeName} at ${lastGoodPos / 1000}s")
+                if (recovery.shouldAutoRetry(info)) {
+                    val wait = recovery.onAttempt()
+                    recoveryAnchor = lastGoodPos
+                    notice = "Problem while playing, retrying (${recovery.attempts}/2)…"
+                    scope.launch {
+                        delay(wait)
+                        player.seekTo(lastGoodPos)
+                        player.prepare()
+                        player.play()
+                    }
+                } else {
+                    errorInfo = info
+                }
+            }
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
                 handler.removeCallbacksAndMessages(null)
                 val delayMs = settingsState.subtitleDelayMs
@@ -267,9 +283,11 @@ private fun PlayerContent(
         val analytics = object : AnalyticsListener {
             override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
                 videoDecoder = decoderName
+                AppLog.i("Player", "Video decoder: $decoderName")
             }
             override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
                 audioDecoder = decoderName
+                AppLog.i("Player", "Audio decoder: $decoderName")
             }
         }
         player.addListener(listener)
@@ -293,7 +311,13 @@ private fun PlayerContent(
         engine.load(item, item.startMs)
         player.setPlaybackSpeed(settings.defaultSpeed)
     }
-    LaunchedEffect(item.videoId) { hasNext = item.videoId >= 0 && vm.nextAfter(item.videoId) != null }
+    LaunchedEffect(item.videoId, settings.repeatMode) {
+        hasNext = item.videoId >= 0 && vm.nextFor(item.videoId, settings.repeatMode) != null
+        hasPrev = item.videoId >= 0 && vm.previousOf(item.videoId) != null
+    }
+    LaunchedEffect(settings.repeatMode) {
+        player.repeatMode = if (settings.repeatMode == RepeatPlayMode.ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
 
     // Only touch UI state while controls are visible (keeps playback smooth on weak TV boxes).
     LaunchedEffect(player, controlsVisible) {
@@ -305,6 +329,10 @@ private fun PlayerContent(
                 bufferedMs = player.bufferedPosition
             }
             val pos = player.currentPosition
+            if (player.isPlaying) {
+                lastGoodPos = pos
+                if (recovery.attempts > 0 && pos - recoveryAnchor > 15_000) recovery.onStable()
+            }
             if (player.isPlaying && item.videoId >= 0 && abs(pos - lastSaved) >= 5000) {
                 lastSaved = pos
                 persist()
@@ -383,7 +411,7 @@ private fun PlayerContent(
 
     val onKey: (KeyEvent) -> Boolean = handler@{ e ->
         if (e.type != KeyEventType.KeyDown) return@handler false
-        if (errorMsg != null) return@handler false
+        if (errorInfo != null) return@handler false
         val skip = settings.skipSeconds * 1000L
         when (e.nativeKeyEvent.keyCode) {
             AKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AKeyEvent.KEYCODE_HEADSETHOOK -> { togglePlay(); return@handler true }
@@ -392,6 +420,7 @@ private fun PlayerContent(
             AKeyEvent.KEYCODE_MEDIA_FAST_FORWARD, AKeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> { seekBy(skip); return@handler true }
             AKeyEvent.KEYCODE_MEDIA_REWIND, AKeyEvent.KEYCODE_MEDIA_STEP_BACKWARD -> { seekBy(-skip); return@handler true }
             AKeyEvent.KEYCODE_MEDIA_NEXT -> { if (hasNext) onNext(); return@handler true }
+            AKeyEvent.KEYCODE_MEDIA_PREVIOUS -> { if (hasPrev) onPrev(); return@handler true }
             AKeyEvent.KEYCODE_VOLUME_UP -> { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0); showVolume(); return@handler true }
             AKeyEvent.KEYCODE_VOLUME_DOWN -> { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0); showVolume(); return@handler true }
             AKeyEvent.KEYCODE_VOLUME_MUTE -> { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0); showVolume(); return@handler true }
@@ -409,7 +438,7 @@ private fun PlayerContent(
 
     BackHandler {
         when {
-            errorMsg != null -> onExit()
+            errorInfo != null -> onExit()
             panel != null -> panel = null
             controlsVisible -> controlsVisible = false
             else -> onExit()
@@ -464,15 +493,16 @@ private fun PlayerContent(
                 v.setStyle(
                     CaptionStyleCompat(
                         settings.subtitleColor.toInt(), settings.subtitleBackground.toInt(),
-                        android.graphics.Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null,
+                        android.graphics.Color.TRANSPARENT, (if (settings.subtitleOutline) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE), android.graphics.Color.BLACK, null,
                     )
                 )
                 v.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, settings.subtitleSizeSp.toFloat())
+                v.setBottomPaddingFraction(settings.subtitlePosition)
             },
             modifier = Modifier.fillMaxSize(),
         )
 
-        if ((playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE) && errorMsg == null) {
+        if ((playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE) && errorInfo == null) {
             LoadingSpinner(Modifier.align(Alignment.Center))
         }
 
@@ -507,15 +537,17 @@ private fun PlayerContent(
         }
 
         // Controls
-        AnimatedVisibility(controlsVisible && errorMsg == null, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(controlsVisible && errorInfo == null, enter = fadeIn(), exit = fadeOut()) {
             ControlsOverlay(
                 title = item.title,
                 positionMs = positionMs, durationMs = durationMs, bufferedMs = bufferedMs,
                 isPlaying = isPlaying, speed = speed, aspect = settings.aspectMode, skipSec = settings.skipSeconds,
-                hasNext = hasNext, playFocus = playFocus,
+                hasNext = hasNext, hasPrev = hasPrev, repeatLabel = settings.repeatMode.label, playFocus = playFocus,
                 onTogglePlay = { togglePlay() },
                 onSeek = { dir -> seekBy(dir * settings.skipSeconds * 1000L) },
                 onNext = onNext,
+                onPrev = onPrev,
+                onRepeat = { vm.updateSettings { st -> st.copy(repeatMode = RepeatPlayMode.values().let { v -> v[(st.repeatMode.ordinal + 1) % v.size] }) } },
                 onPanel = { panel = it },
                 onRotate = { rotation = (rotation + 90) % 360; poke() },
             )
@@ -523,7 +555,7 @@ private fun PlayerContent(
 
         // Side panel
         AnimatedVisibility(
-            panel != null && errorMsg == null, Modifier.align(Alignment.CenterEnd),
+            panel != null && errorInfo == null, Modifier.align(Alignment.CenterEnd),
             enter = slideInHorizontally { it } + fadeIn(), exit = slideOutHorizontally { it } + fadeOut(),
         ) {
             val p = panel ?: Panel.SPEED
@@ -541,17 +573,18 @@ private fun PlayerContent(
         }
 
         // Error overlay
-        errorMsg?.let { msg ->
+        errorInfo?.let { info ->
             val fr = remember { FocusRequester() }
-            LaunchedEffect(msg) { delay(100); runCatching { fr.requestFocus() } }
+            LaunchedEffect(info) { delay(100); runCatching { fr.requestFocus() } }
             Box(Modifier.fillMaxSize().background(Color(0xDD000000)), contentAlignment = Alignment.Center) {
-                Column(Modifier.width(640.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Text("Cannot play this video", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                    Text(msg, color = Color(0xFFFFB4AB), fontSize = 18.sp, textAlign = TextAlign.Center)
+                Column(Modifier.width(660.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(info.title, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Text(info.explanation, color = Color(0xFFFFB4AB), fontSize = 18.sp, textAlign = TextAlign.Center)
+                    Text(info.suggestion, color = Color(0xFFC8CEDC), fontSize = 16.sp, textAlign = TextAlign.Center)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PillButton("Retry", { errorMsg = null; player.prepare(); player.play() }, focusRequester = fr)
-                        if (hasNext) PillButton("Next video", { onNext() })
-                        PillButton("Back", { onExit() })
+                        if (info.canRetry) PillButton("Retry", { errorInfo = null; player.seekTo(lastGoodPos); player.prepare(); player.play() }, focusRequester = fr)
+                        if (hasNext) PillButton("Next video", { onNext() }, focusRequester = if (!info.canRetry) fr else null)
+                        PillButton("Back", { onExit() }, focusRequester = if (!info.canRetry && !hasNext) fr else null)
                     }
                 }
             }
@@ -589,10 +622,12 @@ private fun ControlsOverlay(
     title: String,
     positionMs: Long, durationMs: Long, bufferedMs: Long,
     isPlaying: Boolean, speed: Float, aspect: AspectMode, skipSec: Int,
-    hasNext: Boolean, playFocus: FocusRequester,
+    hasNext: Boolean, hasPrev: Boolean, repeatLabel: String, playFocus: FocusRequester,
     onTogglePlay: () -> Unit,
     onSeek: (Int) -> Unit,
     onNext: () -> Unit,
+    onPrev: () -> Unit,
+    onRepeat: () -> Unit,
     onPanel: (Panel) -> Unit,
     onRotate: () -> Unit,
 ) {
@@ -614,10 +649,12 @@ private fun ControlsOverlay(
                 Text(fmtDuration(durationMs), color = Color.White, fontSize = 16.sp)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                if (hasPrev) PillButton("Prev", onPrev)
                 PillButton("-${skipSec}s", { onSeek(-1) })
                 PillButton(if (isPlaying) "Pause" else "Play", onTogglePlay, focusRequester = playFocus, fontSize = 20)
                 PillButton("+${skipSec}s", { onSeek(1) })
                 if (hasNext) PillButton("Next", onNext)
+                PillButton("Repeat: $repeatLabel", onRepeat)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
                 PillButton("Speed ${speed}x", { onPanel(Panel.SPEED) })
@@ -754,6 +791,11 @@ private fun SidePanel(
                         val cur = Presets.subtitleBackgrounds.firstOrNull { it.second == settings.subtitleBackground }?.first ?: "Custom"
                         PanelItem("Background: $cur", false, { onSettings { st -> st.copy(subtitleBackground = Presets.subtitleBackgrounds.map { it.second }.let { l -> l[(l.indexOf(st.subtitleBackground) + 1) % l.size] }) } })
                     }
+                    item {
+                        val cur = Presets.subtitlePositions.firstOrNull { it.second == settings.subtitlePosition }?.first ?: "Custom"
+                        PanelItem("Position: $cur", false, { onSettings { st -> st.copy(subtitlePosition = Presets.subtitlePositions.map { it.second }.let { l -> l[(l.indexOf(st.subtitlePosition) + 1) % l.size] }) } })
+                    }
+                    item { PanelItem("Outline: ${if (settings.subtitleOutline) "On" else "Off"}", false, { onSettings { st -> st.copy(subtitleOutline = !st.subtitleOutline) } }) }
                 }
                 Panel.INFO -> {
                     item { PanelItem("Close", false, onClose, first) }

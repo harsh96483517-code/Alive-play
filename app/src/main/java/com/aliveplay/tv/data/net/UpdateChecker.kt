@@ -30,7 +30,7 @@ object UpdateChecker {
     suspend fun check(repo: String, currentVersion: String): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
         if (!isValidRepo(repo)) return@withContext Result.failure(Exception("Repository must look like owner/repo"))
         try {
-            val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+            val client = NetClient.withTimeout(15)
             val req = Request.Builder()
                 .url("https://api.github.com/repos/${repo.trim()}/releases/latest")
                 .header("Accept", "application/vnd.github+json")

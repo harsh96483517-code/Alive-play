@@ -4,6 +4,7 @@ import com.aliveplay.tv.data.db.VideoEntity
 import java.util.Locale
 
 enum class AspectMode(val label: String) { FIT("Fit"), FILL("Fill"), ZOOM("Zoom") }
+enum class RepeatPlayMode(val label: String) { OFF("Off"), ONE("One"), ALL("All"), SHUFFLE("Shuffle") }
 enum class SortField(val label: String) { NAME("Name"), DATE("Date"), DURATION("Duration"), SIZE("Size") }
 
 data class AppSettings(
@@ -25,6 +26,9 @@ data class AppSettings(
     val accentColor: Long = 0xFF5B8CFFL,
     val updateRepo: String = "",
     val autoUpdateCheck: Boolean = false,
+    val repeatMode: RepeatPlayMode = RepeatPlayMode.OFF,
+    val subtitlePosition: Float = 0.08f,
+    val subtitleOutline: Boolean = true,
 )
 
 object Presets {
@@ -36,6 +40,7 @@ object Presets {
     val delays = listOf(0L, 500L, 1000L, 2000L, 3000L, 5000L)
     val languages = listOf("" to "Auto", "en" to "English", "hi" to "Hindi", "es" to "Spanish", "fr" to "French", "de" to "German", "ja" to "Japanese", "ko" to "Korean", "ar" to "Arabic", "ru" to "Russian")
     val timeouts = listOf(10, 15, 30, 60)
+    val subtitlePositions = listOf("Low" to 0.02f, "Normal" to 0.08f, "High" to 0.16f)
     val accents = listOf("Blue" to 0xFF5B8CFFL, "Purple" to 0xFF9B7BFFL, "Teal" to 0xFF2EC4B6L, "Orange" to 0xFFFF9F43L, "Rose" to 0xFFFF6B8BL)
 }
 

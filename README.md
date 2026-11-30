@@ -2,33 +2,36 @@
 
 Android TV / Google TV video player. Kotlin, Jetpack Compose, AndroidX Media3 ExoPlayer, Room, DataStore, Hilt (MVVM).
 
-## Status
-All 10 steps are written. **Not yet compiled or run on a device**: the first GitHub Actions run is the first real compile check, and nothing in this list has been tested on a TV yet.
+**Status:** the code is written to the plan in `docs/AUDIT.md`, but nothing has been verified on a real TV. Read that file for what is done, partial, or not done.
 
 ## Features
-- Home with Continue Watching, Recently Played, All Videos; Movies / TV Shows (guessed from file names), Folders, Favorites, Network, Settings
-- D-pad navigation everywhere, OK = select, long-press OK = context menu, media keys (play/pause, FF, rewind, next), volume keys
-- Library from folders you pick with the Storage Access Framework (internal, USB, HDD, SD); background scanning; sort, search, grid/list; hide folders; favorites; thumbnails with disk cache
-- Player: custom controls, 10 s (configurable 5-60 s) skip, speed 0.25-2.0x, resume, auto next, Fit/Fill/Zoom, rotate, audio track and subtitle selection, external subtitle loading, subtitle size/color/background, subtitle delay (later only, 0-10 s), info panel
-- Subtitles: SRT, ASS/SSA, VTT, TTML, embedded tracks, automatic same-name sidecar detection
-- Network: direct HTTP/HTTPS links and WebDAV browsing with basic auth (passwords encrypted with Android Keystore)
-- Errors: unsupported codec, corrupted file, missing file / unplugged storage, network loss, audio-only failure, with Retry / Next / Back
+- Home with Continue Watching, Recently Played, Recently Added, Favorites, All Videos; sidebar to Movies, TV Shows, Folders, Favorites, Network, Settings
+- All device videos found automatically (MediaStore, needs the videos permission) plus folders you pick (SAF: USB, HDD, SD)
+- Player: skip, speed 0.25-2x, resume, repeat off/one/all/shuffle, previous/next (episode-aware), Fit/Fill/Zoom, rotate, audio and subtitle tracks, external subtitles, subtitle size/colour/background/position/outline, positive subtitle delay, info panel
+- Errors are classified (storage, permission, codec, decoder, network, login, corrupted, file missing, audio) with a plain explanation; transient errors retry automatically at most twice, keeping position
+- Network: direct HTTP/HTTPS links and WebDAV with login (password encrypted with Android Keystore), connection test
+- Settings: player, decoder, subtitles, audio, network, theme, storage, updates (GitHub Releases), developer, about
 
-## Not included (be aware)
-- FTP and SMB: not implemented.
-- AVI, WMV, OGV (Theora): Media3 has no built-in extractor; they need an FFmpeg extension that is not bundled.
-- No software-decoder bundle: unsupported codecs (e.g. DTS/TrueHD, HEVC on old boxes) are reported, not forced.
-- Subtitle delay cannot go negative (earlier).
-- Seek preview is a time label, not a thumbnail.
-- Folders are scanned recursively but shown flat (no sub-folder tree).
-- minSdk 23 (Android 6): very old Fire TV sticks are not supported.
+## Not supported
+FTP, SMB, SFTP, DLNA; AVI/WMV/OGV (no FFmpeg bundled); negative subtitle delay; audio delay; playlists; folder tree; multi-select. See `docs/AUDIT.md`.
+
+## Permissions
+- Videos (`READ_MEDIA_VIDEO` on Android 13+, `READ_EXTERNAL_STORAGE` up to 12): find your videos automatically. Optional; you can add folders by hand instead.
+- Internet: network playback and the update check. No analytics.
 
 ## Build
-Push to GitHub: Actions builds debug and unsigned release APKs (see run artifacts).
-Local: `gradle :app:assembleDebug` (Gradle 8.9, JDK 17).
+- Needs JDK 17, Gradle 8.9. `gradle :app:assembleDebug`, tests: `gradle :app:testDebugUnitTest`
+- GitHub Actions builds debug and release APKs, runs unit tests and lint, uploads artifacts
+- minSdk 23 (Android 6)
 
-## Release APK
-Add a keystore and a `signingConfigs` block to `app/build.gradle.kts`, then `gradle :app:assembleRelease`. Unsigned release APKs cannot be installed.
+## Release and updates
+1. Create a keystore; add repository secrets `KEYSTORE_BASE64` (base64 of the .jks), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Without them the release APK is unsigned and not installable.
+2. Raise `versionName` / `versionCode` in `app/build.gradle.kts`.
+3. Push a tag such as `v1.1.1`. The workflow publishes a GitHub Release with the APK; when signing secrets exist it also verifies and attaches the signed release APK.
+4. In the app: Settings > Updates > GitHub repository (`owner/repo`), then "Check for updates". The app opens the download link; Android's installer verifies the signature.
+
+## Room schema
+Schema JSON files are exported to `app/schemas/` on build. Commit them; migration tests need them.
 
 ## Layout
-`app/src/main/java/com/aliveplay/tv/`: `data/` (db, repo, net, prefs), `domain/`, `player/` (ExoPlayer engine), `ui/` (home, library, folders, network, settings, player, components, theme, navigation), `di/`.
+`data/` (db, repo, net, prefs), `domain/` (models, media parsing, errors), `player/`, `ui/`, `util/`, `di/`.

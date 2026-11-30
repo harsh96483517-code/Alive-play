@@ -1,4 +1,5 @@
 package com.aliveplay.tv.ui.home
+import kotlinx.coroutines.Dispatchers
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,6 +26,10 @@ class HomeViewModel @Inject constructor(
     private val visible = repo.videoDao.observeVisible()
     val all: StateFlow<List<VideoEntity>> = visible.map { it.take(15) }.state(emptyList())
     val total: StateFlow<Int> = visible.map { it.size }.state(0)
+    val recentlyAdded: StateFlow<List<VideoEntity>> =
+        visible.map { l -> l.sortedByDescending { it.modifiedAt }.take(15) }.flowOn(Dispatchers.Default).state(emptyList())
+    val favorites: StateFlow<List<VideoEntity>> =
+        visible.map { l -> l.filter { it.isFavorite }.take(15) }.flowOn(Dispatchers.Default).state(emptyList())
     val hasFolders: StateFlow<Boolean> = repo.folders.map { it.isNotEmpty() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val status: StateFlow<String?> = repo.status
     val updateInfo = MutableStateFlow<UpdateInfo?>(null)

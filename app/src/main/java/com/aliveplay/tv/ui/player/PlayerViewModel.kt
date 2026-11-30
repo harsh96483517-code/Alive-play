@@ -1,4 +1,5 @@
 package com.aliveplay.tv.ui.player
+import com.aliveplay.tv.domain.model.RepeatPlayMode
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -51,6 +52,19 @@ class PlayerViewModel @Inject constructor(
     }
 
     suspend fun nextAfter(id: Long): VideoEntity? = if (id < 0) null else repo.nextAfter(id)
+
+    /** Next video for the chosen repeat mode, or null when there is none (never the same video). */
+    suspend fun nextFor(id: Long, mode: RepeatPlayMode): VideoEntity? {
+        if (id < 0) return null
+        val n = when (mode) {
+            RepeatPlayMode.SHUFFLE -> repo.randomOther(id)
+            RepeatPlayMode.ALL -> repo.nextAfter(id) ?: repo.firstInQueue(id)
+            else -> repo.nextAfter(id)
+        }
+        return n?.takeIf { it.id != id }
+    }
+
+    suspend fun previousOf(id: Long): VideoEntity? = if (id < 0) null else repo.previousBefore(id)
     fun savePosition(id: Long, pos: Long) = repo.savePosition(id, pos)
     fun updateSettings(t: (AppSettings) -> AppSettings) { viewModelScope.launch { settingsRepo.update(t) } }
 }

@@ -5,8 +5,8 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [FolderEntity::class, VideoEntity::class, NetworkConnectionEntity::class],
-    version = 1,
-    exportSchema = false,
+    version = 2,
+    exportSchema = true,
 )
 abstract class AliveDatabase : RoomDatabase() {
     abstract fun folderDao(): FolderDao

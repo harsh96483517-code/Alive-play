@@ -32,10 +32,7 @@ object WebDav {
     suspend fun list(url: String, headers: Map<String, String>, timeoutSec: Int): Result<List<DavEntry>> =
         withContext(Dispatchers.IO) {
             try {
-                val client = OkHttpClient.Builder()
-                    .connectTimeout(timeoutSec.toLong(), TimeUnit.SECONDS)
-                    .readTimeout(timeoutSec.toLong(), TimeUnit.SECONDS)
-                    .build()
+                val client = NetClient.withTimeout(timeoutSec)
                 val body = "<?xml version=\"1.0\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>"
                     .toRequestBody("application/xml".toMediaType())
                 val req = Request.Builder().url(url).method("PROPFIND", body).header("Depth", "1").apply {

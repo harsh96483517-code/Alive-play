@@ -1,4 +1,5 @@
 package com.aliveplay.tv.data.prefs
+import com.aliveplay.tv.domain.model.RepeatPlayMode
 
 import android.content.Context
 import androidx.datastore.preferences.core.*
@@ -35,6 +36,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val accent = longPreferencesKey("accent")
         val updateRepo = stringPreferencesKey("update_repo")
         val autoUpdate = booleanPreferencesKey("auto_update")
+        val repeat = stringPreferencesKey("repeat_mode")
+        val subPos = floatPreferencesKey("sub_position")
+        val subOutline = booleanPreferencesKey("sub_outline")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { read(it) }
@@ -52,6 +56,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             p[K.skipSilence] = n.skipSilence; p[K.timeout] = n.networkTimeoutSec
             p[K.accent] = n.accentColor
             p[K.updateRepo] = n.updateRepo; p[K.autoUpdate] = n.autoUpdateCheck
+            p[K.repeat] = n.repeatMode.name; p[K.subPos] = n.subtitlePosition; p[K.subOutline] = n.subtitleOutline
         }
     }
 
@@ -76,6 +81,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             accentColor = p[K.accent] ?: d.accentColor,
             updateRepo = p[K.updateRepo] ?: d.updateRepo,
             autoUpdateCheck = p[K.autoUpdate] ?: d.autoUpdateCheck,
+            repeatMode = p[K.repeat]?.let { runCatching { RepeatPlayMode.valueOf(it) }.getOrNull() } ?: d.repeatMode,
+            subtitlePosition = p[K.subPos] ?: d.subtitlePosition,
+            subtitleOutline = p[K.subOutline] ?: d.subtitleOutline,
         )
     }
 }

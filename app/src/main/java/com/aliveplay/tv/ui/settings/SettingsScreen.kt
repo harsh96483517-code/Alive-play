@@ -1,4 +1,5 @@
 package com.aliveplay.tv.ui.settings
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aliveplay.tv.data.repo.MediaStoreScanner
 import com.aliveplay.tv.data.net.UpdateInfo
 import com.aliveplay.tv.data.net.UpdateChecker
@@ -79,7 +80,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun clearHistory() = repo.clearHistory()
-    fun rescan() = repo.rescanAllAsync()
+    fun rescan() = repo.rescanAllAsync(force = true)
     fun hasPermission() = repo.hasMediaPermission()
     fun scanDevice() = repo.syncDeviceAsync()
 
@@ -102,13 +103,13 @@ private fun <T> cycle(list: List<T>, cur: T): T = list[(list.indexOf(cur) + 1) %
 
 @Composable
 fun SettingsScreen(onCodecs: () -> Unit, onNetwork: () -> Unit, onDeveloper: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
-    val s by vm.settings.collectAsState()
-    val videoCount by vm.videoCount.collectAsState()
-    val cacheBytes by vm.cacheBytes.collectAsState()
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val videoCount by vm.videoCount.collectAsStateWithLifecycle()
+    val cacheBytes by vm.cacheBytes.collectAsStateWithLifecycle()
     val accent = LocalAccent.current
     var notice by remember { mutableStateOf<String?>(null) }
     var showRepo by remember { mutableStateOf(false) }
-    val ui by vm.updateState.collectAsState()
+    val ui by vm.updateState.collectAsStateWithLifecycle()
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) { vm.scanDevice(); notice = "Scanning device videos in the background." }
         else notice = "Video access was denied. Allow it in Android settings to find videos automatically."
@@ -130,6 +131,7 @@ fun SettingsScreen(onCodecs: () -> Unit, onNetwork: () -> Unit, onDeveloper: () 
             item { Header("Playback") }
             item { Row2("Resume playback", if (s.resumePlayback) "On" else "Off") { vm.update { it.copy(resumePlayback = !it.resumePlayback) } } }
             item { Row2("Auto-play next video", if (s.autoPlayNext) "On" else "Off") { vm.update { it.copy(autoPlayNext = !it.autoPlayNext) } } }
+            item { Row2("Repeat mode", s.repeatMode.label) { vm.update { it.copy(repeatMode = cycle(RepeatPlayMode.values().toList(), it.repeatMode)) } } }
             item { Row2("Default speed", "${s.defaultSpeed}x") { vm.update { it.copy(defaultSpeed = cycle(Presets.speeds, it.defaultSpeed)) } } }
 
             item { Header("Decoder") }
@@ -147,6 +149,11 @@ fun SettingsScreen(onCodecs: () -> Unit, onNetwork: () -> Unit, onDeveloper: () 
                 val cur = Presets.subtitleBackgrounds.firstOrNull { it.second == s.subtitleBackground }?.first ?: "Custom"
                 Row2("Background", cur) { vm.update { st -> st.copy(subtitleBackground = cycle(Presets.subtitleBackgrounds.map { it.second }, st.subtitleBackground)) } }
             }
+            item {
+                val cur = Presets.subtitlePositions.firstOrNull { it.second == s.subtitlePosition }?.first ?: "Custom"
+                Row2("Position", cur) { vm.update { st -> st.copy(subtitlePosition = cycle(Presets.subtitlePositions.map { it.second }, st.subtitlePosition)) } }
+            }
+            item { Row2("Outline", if (s.subtitleOutline) "On" else "Off") { vm.update { it.copy(subtitleOutline = !it.subtitleOutline) } } }
             item { Row2("Default delay", "+${s.subtitleDelayMs / 1000.0}s") { vm.update { it.copy(subtitleDelayMs = cycle(Presets.delays, it.subtitleDelayMs)) } } }
             item {
                 val cur = Presets.languages.firstOrNull { it.first == s.preferredSubtitleLang }?.second ?: s.preferredSubtitleLang

@@ -73,6 +73,9 @@ interface VideoDao {
 
     @Query("SELECT COUNT(*) FROM videos WHERE missing = 0")
     suspend fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM videos WHERE missing = 0 AND isFavorite = 1")
+    suspend fun countFavorites(): Int
 }
 
 @Dao

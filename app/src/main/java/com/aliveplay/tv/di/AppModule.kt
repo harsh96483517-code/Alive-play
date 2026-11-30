@@ -1,4 +1,5 @@
 package com.aliveplay.tv.di
+import com.aliveplay.tv.data.db.MIGRATION_1_2
 
 import android.content.Context
 import androidx.room.Room
@@ -15,7 +16,9 @@ import javax.inject.Singleton
 object AppModule {
     @Provides @Singleton
     fun database(@ApplicationContext c: Context): AliveDatabase =
-        Room.databaseBuilder(c, AliveDatabase::class.java, "alive.db").build()
+        Room.databaseBuilder(c, AliveDatabase::class.java, "alive.db")
+            .addMigrations(MIGRATION_1_2)
+            .build()
 
     @Provides fun folderDao(db: AliveDatabase) = db.folderDao()
     @Provides fun videoDao(db: AliveDatabase) = db.videoDao()

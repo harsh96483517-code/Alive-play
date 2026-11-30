@@ -1,4 +1,6 @@
 package com.aliveplay.tv.ui.components
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridCells
 
 import android.net.Uri
 import androidx.compose.animation.core.*
@@ -245,5 +247,24 @@ fun MessageDialog(title: String, message: String, onDismiss: () -> Unit) {
         Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text(message, color = Color(0xFFC8CEDC), fontSize = 16.sp)
         PillButton("OK", onDismiss, focusRequester = fr)
+    }
+}
+
+/** Pulsing placeholder grid shown while a list is loading (cheap: one alpha animation). */
+@Composable
+fun LoadingSkeleton(modifier: Modifier = Modifier, count: Int = 8) {
+    val t = rememberInfiniteTransition(label = "skeleton")
+    val a by t.animateFloat(0.25f, 0.6f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "skeletonAlpha")
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(250.dp),
+        modifier = modifier,
+        userScrollEnabled = false,
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(12.dp),
+    ) {
+        items(count) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(28.dp)).background(Color.White.copy(alpha = a * 0.25f)))
+        }
     }
 }

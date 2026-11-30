@@ -1,4 +1,6 @@
 package com.aliveplay.tv.ui.library
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aliveplay.tv.domain.media.NaturalOrder
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,7 +56,7 @@ class LibraryViewModel @Inject constructor(handle: SavedStateHandle, repo: Libra
 
     private val source = if (mode == "FOLDER") repo.videoDao.observeByFolder(folderId) else repo.videoDao.observeVisible()
 
-    val videos: StateFlow<List<VideoEntity>> = combine(source, query, sortField, ascending) { list, q, field, asc ->
+    val videos: StateFlow<List<VideoEntity>?> = combine(source, query, sortField, ascending) { list, q, field, asc ->
         var l = list.filter {
             when (mode) {
                 "MOVIES" -> !it.isTvShow()
@@ -65,25 +67,25 @@ class LibraryViewModel @Inject constructor(handle: SavedStateHandle, repo: Libra
         }
         if (q.isNotBlank()) l = l.filter { it.title.contains(q.trim(), ignoreCase = true) }
         val cmp: Comparator<VideoEntity> = when (field) {
-            SortField.NAME -> Comparator { a, b -> a.title.compareTo(b.title, ignoreCase = true) }
+            SortField.NAME -> Comparator { a, b -> NaturalOrder.compare(a.title, b.title) }
             SortField.DATE -> compareBy<VideoEntity> { it.modifiedAt }
             SortField.DURATION -> compareBy<VideoEntity> { it.durationMs }
             SortField.SIZE -> compareBy<VideoEntity> { it.sizeBytes }
         }
         l.sortedWith(if (asc) cmp else cmp.reversed())
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn<List<VideoEntity>?>(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     fun cycleSort() { sortField.value = SortField.values()[(sortField.value.ordinal + 1) % SortField.values().size] }
 }
 
 @Composable
 fun LibraryScreen(onPlay: (Long) -> Unit, vm: LibraryViewModel = hiltViewModel()) {
-    val videos by vm.videos.collectAsState()
-    val query by vm.query.collectAsState()
-    val sort by vm.sortField.collectAsState()
-    val asc by vm.ascending.collectAsState()
-    val grid by vm.grid.collectAsState()
-    val folderName by vm.folderName.collectAsState()
+    val videos by vm.videos.collectAsStateWithLifecycle()
+    val query by vm.query.collectAsStateWithLifecycle()
+    val sort by vm.sortField.collectAsStateWithLifecycle()
+    val asc by vm.ascending.collectAsStateWithLifecycle()
+    val grid by vm.grid.collectAsStateWithLifecycle()
+    val folderName by vm.folderName.collectAsStateWithLifecycle()
     var actionVideo by remember { mutableStateOf<VideoEntity?>(null) }
 
     val title = when (vm.mode) {
@@ -98,7 +100,7 @@ fun LibraryScreen(onPlay: (Long) -> Unit, vm: LibraryViewModel = hiltViewModel()
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(title, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                Text("${videos.size} videos", color = Color(0xFFA0A8BC), fontSize = 18.sp)
+                Text("${videos?.size ?: 0} videos", color = Color(0xFFA0A8BC), fontSize = 18.sp)
             }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -109,7 +111,10 @@ fun LibraryScreen(onPlay: (Long) -> Unit, vm: LibraryViewModel = hiltViewModel()
             }
             Spacer(Modifier.height(20.dp))
 
-            if (videos.isEmpty()) {
+            val list = videos
+            if (list == null) {
+                LoadingSkeleton(Modifier.fillMaxSize())
+            } else if (list.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(if (query.isNotBlank()) "No videos match your search" else "No videos here yet", color = Color(0xFFC8CEDC), fontSize = 20.sp)
                 }
@@ -120,13 +125,13 @@ fun LibraryScreen(onPlay: (Long) -> Unit, vm: LibraryViewModel = hiltViewModel()
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                     contentPadding = PaddingValues(12.dp),
                 ) {
-                    items(videos, key = { it.id }) { v ->
+                    items(list, key = { it.id }) { v ->
                         VideoCard(v, onClick = { onPlay(v.id) }, onLongClick = { actionVideo = v }, width = 250.dp)
                     }
                 }
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(12.dp)) {
-                    items(videos, key = { it.id }) { v -> VideoListRow(v, { onPlay(v.id) }, { actionVideo = v }) }
+                    items(list, key = { it.id }) { v -> VideoListRow(v, { onPlay(v.id) }, { actionVideo = v }) }
                 }
             }
         }

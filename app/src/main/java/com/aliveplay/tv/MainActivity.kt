@@ -1,9 +1,9 @@
 package com.aliveplay.tv
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val vm: MainViewModel = hiltViewModel()
-            val settings by vm.settings.collectAsState()
+            val settings by vm.settings.collectAsStateWithLifecycle()
             AliveTheme(accent = Color(settings.accentColor)) { AliveNavHost() }
         }
     }

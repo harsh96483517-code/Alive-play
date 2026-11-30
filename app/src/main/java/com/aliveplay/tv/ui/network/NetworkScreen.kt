@@ -1,4 +1,6 @@
 package com.aliveplay.tv.ui.network
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aliveplay.tv.data.net.NetClient
 import androidx.compose.foundation.shape.RoundedCornerShape
 
 import androidx.activity.compose.BackHandler
@@ -32,7 +34,10 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class NetworkViewModel @Inject constructor(private val repo: LibraryRepository) : ViewModel() {
+class NetworkViewModel @Inject constructor(
+    private val repo: LibraryRepository,
+    private val settingsRepo: SettingsRepository,
+) : ViewModel() {
     val connections: StateFlow<List<NetworkConnectionEntity>> =
         repo.connections.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -40,6 +45,17 @@ class NetworkViewModel @Inject constructor(private val repo: LibraryRepository) 
         viewModelScope.launch { repo.addConnection(name, protocol, url, user, pass) }
     }
     fun delete(c: NetworkConnectionEntity) = repo.deleteConnection(c)
+
+    fun test(c: NetworkConnectionEntity, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val headers = repo.authHeaders(c.id)
+            val timeout = settingsRepo.settings.first().networkTimeoutSec
+            NetClient.probe(c.url, headers, timeout).fold(
+                onSuccess = { onResult(it) },
+                onFailure = { com.aliveplay.tv.util.AppLog.e("Network", "test failed: ${it.message}"); onResult("Failed: ${it.message}") },
+            )
+        }
+    }
 }
 
 @Composable
@@ -48,7 +64,7 @@ fun NetworkScreen(
     onPlayUrl: (url: String, title: String, connId: Long) -> Unit,
     vm: NetworkViewModel = hiltViewModel(),
 ) {
-    val list by vm.connections.collectAsState()
+    val list by vm.connections.collectAsStateWithLifecycle()
     var showAdd by remember { mutableStateOf(false) }
     var showUrl by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<NetworkConnectionEntity?>(null) }
@@ -80,7 +96,7 @@ fun NetworkScreen(
                             focusedScale = 1.02f, shape = RoundedCornerShape(50),
                         ) {
                             Column(Modifier.padding(horizontal = 32.dp, vertical = 16.dp)) {
-                                Text("${c.name}  •  ${if (c.protocol == "WEBDAV") "WebDAV" else "Direct URL"}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${c.name}  •  ${if (c.protocol == "WEBDAV") "WebDAV" else "Direct URL"}${if (c.url.startsWith("http://", true)) "  •  not encrypted" else ""}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                                 Text(c.url, color = Color(0xFFA0A8BC), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -95,11 +111,17 @@ fun NetworkScreen(
     if (showUrl) PlayUrlDialog(onDismiss = { showUrl = false }, onPlay = { showUrl = false; onPlayUrl(it, it.substringAfterLast('/').ifBlank { "Stream" }, -1L) })
     toDelete?.let { c ->
         val fr = remember { FocusRequester() }
+        var testMsg by remember(c.id) { mutableStateOf<String?>(null) }
+        var testing by remember(c.id) { mutableStateOf(false) }
         LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
         GlassDialog({ toDelete = null }) {
-            Text("Delete \"${c.name}\"?", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            PillButton("Delete", { vm.delete(c); toDelete = null }, focusRequester = fr)
-            PillButton("Cancel", { toDelete = null })
+            Text(c.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            testMsg?.let { Text(it, color = Color(0xFFC8CEDC), fontSize = 15.sp, modifier = Modifier.width(420.dp)) }
+            PillButton(if (testing) "Testing…" else "Test connection", {
+                if (!testing) { testing = true; vm.test(c) { testMsg = it; testing = false } }
+            }, focusRequester = fr)
+            PillButton("Delete", { vm.delete(c); toDelete = null })
+            PillButton("Close", { toDelete = null })
         }
     }
 }
@@ -143,6 +165,9 @@ private fun AddConnectionDialog(onDismiss: () -> Unit, onSave: (String, String, 
         TextInput(if (protocol == "WEBDAV") "WebDAV folder address (https://host/path/)" else "Video file address", url, { url = it }, Modifier.width(520.dp))
         TextInput("Username (optional)", user, { user = it }, Modifier.width(520.dp))
         TextInput("Password (stored encrypted)", pass, { pass = it }, Modifier.width(520.dp), password = true)
+        if (url.trim().startsWith("http://", true)) {
+            Text("Not encrypted: password and video travel in plain text on the network. Use https:// when you can.", color = Color(0xFFFFD54F), fontSize = 13.sp, modifier = Modifier.width(520.dp))
+        }
         err?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 14.sp) }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PillButton("Save", {
@@ -216,10 +241,10 @@ fun NetworkBrowseScreen(
     onPlayUrl: (url: String, title: String, connId: Long) -> Unit,
     vm: NetworkBrowseViewModel = hiltViewModel(),
 ) {
-    val entries by vm.entries.collectAsState()
-    val loading by vm.loading.collectAsState()
-    val error by vm.error.collectAsState()
-    val title by vm.title.collectAsState()
+    val entries by vm.entries.collectAsStateWithLifecycle()
+    val loading by vm.loading.collectAsStateWithLifecycle()
+    val error by vm.error.collectAsStateWithLifecycle()
+    val title by vm.title.collectAsStateWithLifecycle()
     BackHandler { if (!vm.up()) onBack() }
 
     ScreenBackground {

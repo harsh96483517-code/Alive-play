@@ -14,7 +14,13 @@ data class FolderEntity(
     val addedAt: Long = System.currentTimeMillis(),
 )
 
-@Entity(tableName = "videos", indices = [Index("uri", unique = true), Index("folderId")])
+@Entity(
+    tableName = "videos",
+    indices = [
+        Index("uri", unique = true), Index("folderId"), Index("title"),
+        Index("lastPlayedAt"), Index("isFavorite"), Index("modifiedAt"),
+    ],
+)
 data class VideoEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val uri: String,

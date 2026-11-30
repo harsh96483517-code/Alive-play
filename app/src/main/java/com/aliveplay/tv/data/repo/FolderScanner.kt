@@ -1,4 +1,5 @@
 package com.aliveplay.tv.data.repo
+import com.aliveplay.tv.domain.media.SubtitleMatcher
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
@@ -27,7 +28,7 @@ class FolderScanner @Inject constructor(
 ) {
     companion object {
         val VIDEO_EXT = setOf("mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "mts", "m2ts", "flv", "wmv", "mpg", "mpeg", "3gp", "vob", "ogv")
-        val SUB_EXT = setOf("srt", "ass", "ssa", "vtt", "ttml", "dfxp", "xml")
+        val SUB_EXT = setOf("srt", "ass", "ssa", "vtt", "ttml", "dfxp")
     }
 
     private data class Doc(val id: String, val name: String, val mime: String?, val size: Long, val modified: Long)
@@ -84,8 +85,7 @@ class FolderScanner @Inject constructor(
                 }
                 val ext = d.name.substringAfterLast('.', "").lowercase()
                 if (ext !in VIDEO_EXT && d.mime?.startsWith("video/") != true) continue
-                val base = d.name.substringBeforeLast('.')
-                val subLines = subs.filter { it.name.startsWith(base, ignoreCase = true) }
+                val subLines = subs.filter { SubtitleMatcher.matches(d.name, it.name) }
                     .joinToString("\n") { it.name + "\t" + DocumentsContract.buildDocumentUriUsingTree(tree, it.id) }
                 found.add(
                     VideoEntity(

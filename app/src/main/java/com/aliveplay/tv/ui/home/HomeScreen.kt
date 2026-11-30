@@ -1,4 +1,5 @@
 package com.aliveplay.tv.ui.home
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aliveplay.tv.data.repo.MediaStoreScanner
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,12 +41,14 @@ import com.aliveplay.tv.ui.theme.LocalAccent
 
 @Composable
 fun HomeScreen(onNavigate: (String) -> Unit, onPlay: (Long) -> Unit, vm: HomeViewModel = hiltViewModel()) {
-    val cont by vm.continueWatching.collectAsState()
-    val recent by vm.recent.collectAsState()
-    val all by vm.all.collectAsState()
-    val total by vm.total.collectAsState()
-    val hasFolders by vm.hasFolders.collectAsState()
-    val status by vm.status.collectAsState()
+    val cont by vm.continueWatching.collectAsStateWithLifecycle()
+    val recent by vm.recent.collectAsStateWithLifecycle()
+    val recentlyAdded by vm.recentlyAdded.collectAsStateWithLifecycle()
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val all by vm.all.collectAsStateWithLifecycle()
+    val total by vm.total.collectAsStateWithLifecycle()
+    val hasFolders by vm.hasFolders.collectAsStateWithLifecycle()
+    val status by vm.status.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     // Blur is skipped on low-RAM / old devices to keep scrolling smooth.
     val canBlur = remember { Build.VERSION.SDK_INT >= 31 && !(ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).isLowRamDevice }
@@ -55,7 +58,7 @@ fun HomeScreen(onNavigate: (String) -> Unit, onPlay: (Long) -> Unit, vm: HomeVie
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
 
-    val updateInfo by vm.updateInfo.collectAsState()
+    val updateInfo by vm.updateInfo.collectAsStateWithLifecycle()
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) vm.scanDevice() }
     // Ask once for video access so every folder with videos shows up automatically.
     LaunchedEffect(Unit) {
@@ -96,6 +99,8 @@ fun HomeScreen(onNavigate: (String) -> Unit, onPlay: (Long) -> Unit, vm: HomeVie
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(24.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
                         if (cont.isNotEmpty()) item { VideoRow("Continue Watching", cont, 0, visible, { focused = it }, onPlay) { actionVideo = it } }
                         if (recent.isNotEmpty()) item { VideoRow("Recently Played", recent, 1, visible, { focused = it }, onPlay) { actionVideo = it } }
+                        if (recentlyAdded.isNotEmpty()) item { VideoRow("Recently Added", recentlyAdded, 2, visible, { focused = it }, onPlay) { actionVideo = it } }
+                        if (favorites.isNotEmpty()) item { VideoRow("Favorites", favorites, 3, visible, { focused = it }, onPlay) { actionVideo = it } }
                         if (all.isNotEmpty()) item {
                             VideoRow("All Videos", all, 2, visible, { focused = it }, onPlay, seeAll = if (total > all.size) ({ onNavigate(Routes.library("ALL")) }) else null) { actionVideo = it }
                         } else if (hasFolders) item {
